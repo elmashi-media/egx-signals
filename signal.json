@@ -1,1 +1,1 @@
-{"id": "TEST-DEMO-20261215195438", "action": "BUY", "symbol": "XAUUSD", "entry": 0, "sl": 3700.0, "tp1": 3740.0, "tp2": 3760.0, "tp3": 3780.0, "timestamp": 1797364478, "expires_at": 1797368078, "test": true, "comment": "mahmoud VIP"}
+{"id": "TEST-DEMO-20261215195609", "action": "BUY", "symbol": "EURUSD", "entry": 0, "sl": 1.072, "tp1": 1.082, "tp2": 1.085, "tp3": 1.088, "timestamp": 1797364569, "expires_at": 1797368169, "test": true, "comment": "mahmoud VIP"}
