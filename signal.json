@@ -1,1 +1,1 @@
-{"id": "TEST-DEMO-20261215195927", "action": "BUY", "symbol": "BTCUSD", "entry": 0, "sl": 44800.0, "tp1": 46500.0, "tp2": 47500.0, "tp3": 48500.0, "timestamp": 1797364767, "expires_at": 1797368367, "test": true, "comment": "mahmoud VIP"}
+{"id": "TEST-DEMO-20261215195955", "action": "BUY", "symbol": "ETHUSD", "entry": 0, "sl": 1380.0, "tp1": 1450.0, "tp2": 1500.0, "tp3": 1550.0, "timestamp": 1797364795, "expires_at": 1797368395, "test": true, "comment": "mahmoud VIP"}
