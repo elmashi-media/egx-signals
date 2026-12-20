@@ -7,9 +7,10 @@ exactly 7 symbols and writes signals.json for the app. This is a faithful
 port of the Dart engine in lib/core/{indicators,signal_engine,models}.dart
 and the Cairo session rules in lib/core/data_service.dart.
 
-Data: Yahoo Finance chart API (no key). If TWELVE_DATA_API_KEY_PRIMARY
-and/or TWELVE_DATA_API_KEY_BACKUP are set in the environment (server-side
-secrets only, never printed), Twelve Data time_series is used instead.
+Data provider is server-side only and is never named in the payload or
+UI. When TWELVE_DATA_API_KEY_PRIMARY and/or TWELVE_DATA_API_KEY_BACKUP
+are set in the environment (server-side secrets only, never printed),
+Twelve Data time_series is used with primary/backup rotation.
 No fake/demo data: a symbol that cannot be fetched or evaluated is
 published as {"symbol": ..., "error": "<arabic message>"} and the other
 symbols continue.
@@ -577,26 +578,26 @@ def fetch_yahoo(info, interval):
         except FetchError as e:
             last_error = e
         except Exception:
-            last_error = FetchError("تعذر الاتصال بمصدر الأسعار — تحقق من الإنترنت")
+            last_error = FetchError("تعذر الاتصال بالخادم — تحقق من الإنترنت")
         time.sleep(1)
     raise last_error
 
 
 def parse_twelve(payload):
     if not isinstance(payload, dict):
-        raise FetchError("استجابة غير صالحة من Twelve Data")
+        raise FetchError("استجابة أسعار غير صالحة")
     if payload.get("status") == "error":
         message = str(payload.get("message") or "")
         code = payload.get("code")
         rate = code == 429 or any(s in message.lower() for s in (
             "rate limit", "api credits", "too many requests", "limit reached"))
         raise FetchError(
-            "تم الوصول إلى حد طلبات Twelve Data — جارٍ التبديل إلى مفتاح آخر"
-            if rate else "خطأ من Twelve Data",
+            "جارٍ التبديل إلى مفتاح احتياطي"
+            if rate else "تعذر جلب الأسعار حاليًا",
             is_rate_limit=rate)
     values = payload.get("values")
     if not isinstance(values, list) or not values:
-        raise FetchError("لا توجد بيانات متاحة من Twelve Data لهذا الرمز")
+        raise FetchError("لا توجد بيانات متاحة حاليًا لهذا الرمز")
     candles = []
     for item in values:
         try:
@@ -612,7 +613,7 @@ def parse_twelve(payload):
         except (KeyError, TypeError, ValueError):
             continue
     if not candles:
-        raise FetchError("بيانات Twelve Data غير صالحة لهذا الرمز")
+        raise FetchError("بيانات هذا الرمز غير صالحة حاليًا")
     return candles
 
 
@@ -626,11 +627,11 @@ def _fetch_twelve_symbol(key, symbol, interval):
     except urllib.error.HTTPError as e:
         if e.code == 429:
             raise FetchError(
-                "تم الوصول إلى حد طلبات Twelve Data — جارٍ التبديل إلى مفتاح آخر",
+                "جارٍ التبديل إلى مفتاح احتياطي",
                 is_rate_limit=True)
-        raise FetchError("تعذر الاتصال بمصدر الأسعار — تحقق من الإنترنت")
+        raise FetchError("تعذر الاتصال بالخادم — تحقق من الإنترنت")
     except Exception:
-        raise FetchError("تعذر الاتصال بمصدر الأسعار — تحقق من الإنترنت")
+        raise FetchError("تعذر الاتصال بالخادم — تحقق من الإنترنت")
     return parse_twelve(payload)
 
 
@@ -648,7 +649,7 @@ def fetch_twelve(info, interval, keys):
                     return _fetch_twelve_symbol(key, "XTI/USD", interval)
                 except FetchError as e2:
                     last_error = e2
-    raise last_error or FetchError("تعذر جلب الأسعار الحقيقية من جميع المزودين")
+    raise last_error or FetchError("تعذر جلب الأسعار الحقيقية حاليًا")
 
 
 def twelve_keys_from_env():
@@ -679,12 +680,9 @@ def _iso_z(epoch):
 
 
 def _round6(value):
-    return round(float(value), 6)
+    return None if value is None else round(float(value), 6)
 
 
-def _candle_rows(candles, limit):
-    return [[c.epoch, _round6(c.open), _round6(c.high),
-             _round6(c.low), _round6(c.close)] for c in candles[-limit:]]
 
 
 def _trend_1h(candles_1h):
@@ -698,6 +696,23 @@ def _trend_1h(candles_1h):
         return None
     return "صاعد (+DI أكبر من -DI)" if plus > minus else "هابط (-DI أكبر من +DI)"
 
+
+
+def _change_percent(candles):
+    """Last close vs close ~24h earlier (or previous candle)."""
+    if len(candles) < 2:
+        return None
+    last = candles[-1]
+    base = None
+    day_ago = last.epoch - 24 * 3600
+    for c in candles:
+        if c.epoch <= day_ago:
+            base = c
+    if base is None:
+        base = candles[-2]
+    if not base.close:
+        return None
+    return (last.close - base.close) / base.close * 100
 
 def build_payload(now_utc=None, fetch=None):
     """Full signals.json payload. `fetch(info, interval, now_epoch)` is
@@ -739,16 +754,17 @@ def build_payload(now_utc=None, fetch=None):
         if symbol == "USD/CAD":
             usd_cad_result = result
 
-        # Extras/chart candles: failure here never fails the symbol.
+        # Numeric extras only; no candle series is published (no charts).
         candles_15, candles_1h = [], []
-        try:
-            candles_15 = fetch(info, "15min", now_epoch)
-        except Exception:
-            candles_15 = []
-        try:
-            candles_1h = fetch(info, "1h", now_epoch)
-        except Exception:
-            candles_1h = []
+        if info["priority"]:
+            try:
+                candles_15 = fetch(info, "15min", now_epoch)
+            except Exception:
+                candles_15 = []
+            try:
+                candles_1h = fetch(info, "1h", now_epoch)
+            except Exception:
+                candles_1h = []
 
         extra15 = None
         if info["priority"] and candles_15:
@@ -760,6 +776,7 @@ def build_payload(now_utc=None, fetch=None):
         entries[symbol] = {
             "symbol": symbol,
             "close": _round6(result["close"]),
+            "changePercent": _round6(_change_percent(candles_30)),
             "lastClosedCandleTimeUtc": _iso_z(result["lastClosedEpoch"]),
             "bbUpper": _round6(result["bbUpper"]),
             "bbMiddle": _round6(result["bbMiddle"]),
@@ -791,11 +808,6 @@ def build_payload(now_utc=None, fetch=None):
             "squeeze": result["squeeze"],
             "extra15": extra15,
             "trend1h": _trend_1h(candles_1h),
-            "candles": {
-                "15min": _candle_rows(candles_15, 80),
-                "30min": _candle_rows(candles_30, 120),
-                "1h": _candle_rows(candles_1h, 80),
-            },
         }
 
     session = current_session_arabic(now_utc)
@@ -803,9 +815,6 @@ def build_payload(now_utc=None, fetch=None):
         "version": 1,
         "generatedAtUtc": _iso_z(now_epoch),
         "generatedAtCairo": cairo_now(now_utc).strftime("%Y-%m-%d %H:%M"),
-        "source": "Twelve Data" if keys else "Yahoo Finance",
-        "sourceNote": ("البيانات من Twelve Data" if keys else
-                       "الذهب والنفط من العقود الآجلة وقد يختلفان قليلًا عن السعر الفوري"),
         "marketOpen": session != "مغلق",
         "sessionArabic": session,
         "symbols": [entries[s["symbol"]] for s in SYMBOLS],
