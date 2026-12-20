@@ -46,3 +46,45 @@ jobs:
           fi
           gh release upload smart-adx-updates signals.json \
             --repo "$GITHUB_REPOSITORY" --clobber
+
+      # The web PWA cannot rely on the release-download URL (CORS), so it
+      # reads the raw copy on the gh-pages branch. Publish the exact same
+      # payload there too, or the PWA would keep showing a stale snapshot.
+      - name: Publish signals.json to gh-pages raw copy (PWA)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, subprocess
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          content = base64.b64encode(open("signals.json", "rb").read()).decode()
+
+          def gh_api(*args, payload=None):
+              cmd = ["gh", "api", *args]
+              if payload is not None:
+                  cmd += ["--input", "-"]
+              result = subprocess.run(
+                  cmd,
+                  input=json.dumps(payload) if payload is not None else None,
+                  capture_output=True, text=True,
+              )
+              return result
+
+          current = gh_api(f"repos/{repo}/contents/signals.json?ref=gh-pages")
+          sha = None
+          if current.returncode == 0:
+              sha = json.loads(current.stdout).get("sha")
+          body = {
+              "message": "NAVIX signals: publish fresh signals.json for PWA",
+              "content": content,
+              "branch": "gh-pages",
+          }
+          if sha:
+              body["sha"] = sha
+          put = gh_api(f"repos/{repo}/contents/signals.json",
+                       "-X", "PUT", payload=body)
+          if put.returncode != 0:
+              raise SystemExit(f"gh-pages publish failed: {put.stderr}")
+          print("gh-pages signals.json updated")
+          PY
