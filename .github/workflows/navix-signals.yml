@@ -1,0 +1,48 @@
+# NAVIX server-side signals: computes signals.json every 30 minutes
+# (Mon-Fri, UTC) and publishes it as an asset on the smart-adx-updates
+# release, where the app downloads it. No API key is embedded anywhere;
+# Yahoo Finance is used unless the optional Twelve Data secrets are set.
+name: NAVIX Signals
+
+on:
+  schedule:
+    - cron: "*/30 * * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: navix-signals
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run NAVIX scanner
+        env:
+          TWELVE_DATA_API_KEY_PRIMARY: ${{ secrets.TWELVE_DATA_API_KEY_PRIMARY }}
+          TWELVE_DATA_API_KEY_BACKUP: ${{ secrets.TWELVE_DATA_API_KEY_BACKUP }}
+        run: python3 navix-scanner/scanner.py signals.json
+
+      - name: Publish signals.json to smart-adx-updates release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view smart-adx-updates --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create smart-adx-updates \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "NAVIX updates" \
+              --notes "NAVIX app updates and server-side signals.json"
+          fi
+          gh release upload smart-adx-updates signals.json \
+            --repo "$GITHUB_REPOSITORY" --clobber
