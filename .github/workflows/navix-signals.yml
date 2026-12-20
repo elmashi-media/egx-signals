@@ -5,9 +5,7 @@
 name: NAVIX Signals
 
 on:
-  schedule:
-    - cron: "*/30 * * * 1-5"
-  workflow_dispatch:
+  workflow_dispatch:  # schedule disabled: Twelve Data vault scanner runs via Muse cron
 
 permissions:
   contents: write
