@@ -1,7 +1,7 @@
 # NAVIX server-side signals: computes signals.json every 30 minutes
 # (Mon-Fri, UTC) and publishes it as an asset on the smart-adx-updates
 # release, where the app downloads it. No API key is embedded anywhere;
-# Yahoo Finance is used unless the optional Twelve Data secrets are set.
+# Provider keys are server secrets only; provider is never named in UI.
 name: NAVIX Signals
 
 on:
