@@ -830,7 +830,7 @@ def main(argv=None):
         f.write(text)
     print(f"NAVIX signals -> {output_path} "
           f"({len(text.encode('utf-8'))} bytes) "
-          f"source={payload['source']} session={payload['sessionArabic']} "
+          f"session={payload['sessionArabic']} "
           f"marketOpen={payload['marketOpen']} "
           f"generatedAtUtc={payload['generatedAtUtc']} "
           f"cairo={payload['generatedAtCairo']}")
